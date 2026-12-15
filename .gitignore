@@ -1,1 +1,6 @@
+ae/model/
+feat_extraction/__pycache__/
+feat_extraction/fft_feat.py
+feat_extraction/model/
+feat_extraction/src/
 outputs/

@@ -4,21 +4,25 @@ import collections.abc
 import torch
 import torch.nn as nn
 
-# --- 1. THE MONKEY PATCH (Must be before 'from tinynet import ...') ---
 if not hasattr(torch, "_six"):
     six_module = types.ModuleType("_six")
     six_module.container_abcs = collections.abc
     sys.modules["torch._six"] = six_module
 
-# --- 2. REGULAR IMPORTS ---
 import os
 import numpy as np
 import pandas as pd
 from PIL import Image
 from torchvision import transforms
+from pathlib import Path
 
-# --- 3. THE MODEL IMPORT ---
-from python_projects.ganprint_removal.feat_extraction.tinynet import tinynet
+# Directory containing tinynet.py and tinynet_feat.py
+current_dir = Path(__file__).resolve().parent
+
+# Add the directory to Python's import path
+sys.path.insert(0, str(current_dir))
+
+from src.tinynet import tinynet
 
 def load_trained_model(model_path, model_type='tinynet_e', device='cpu'):
     configs = {
@@ -27,26 +31,26 @@ def load_trained_model(model_path, model_type='tinynet_e', device='cpu'):
     }
     cfg = configs[model_type]
     
-    # 1. Initialize original skeleton (3-channel, 1000 classes)
+    # Initialize original skeleton (3-channel, 1000 classes)
     model = tinynet(r=cfg['r'], w=cfg['w'], d=cfg['d'], num_classes=1000, in_chans=3)
     
-    # 2. Modify Stem for 1-channel Grayscale (Matches training script)
+    # Modify Stem for 1-channel Grayscale (Matches training script)
     old_conv = model.conv_stem
     model.conv_stem = nn.Conv2d(1, old_conv.out_channels, kernel_size=old_conv.kernel_size, 
                                 stride=old_conv.stride, padding=old_conv.padding, bias=False)
     
-    # 3. Modify Classifier for 3 classes
+    # Modify Classifier for 3 classes
     num_ftrs = model.classifier.in_features
     model.classifier = nn.Linear(num_ftrs, 3)
     
-    # 4. Load the weights
+    # Load the weights
     print(f">>> Loading PyTorch weights from {model_path}...")
     state_dict = torch.load(model_path, map_location=device)
     model.load_state_dict(state_dict)
     model.to(device)
     model.eval()
     
-    # 5. Isolate Feature Extractor
+    # Isolate Feature Extractor
     model.classifier = nn.Identity()
     
     return model, cfg['r']
@@ -84,14 +88,14 @@ def extract_features(model_path, genuine_dir, spoofed_dir, synthetic_dir, output
         transforms.Normalize(mean=[0.5], std=[0.5]), 
     ])
 
-    # 1. Process Features exactly for the provided paths
-    print(f">>> Scanning Genuine directory: {genuine_dir}")
+    # Process Features exactly for the provided paths
+    print(f"Scanning Genuine directory: {genuine_dir}")
     genuine_feats = extract_features_from_dir(genuine_dir, model, transform_fn, device)
     
-    print(f">>> Scanning Spoofed directory: {spoofed_dir}")
+    print(f"Scanning Spoofed directory: {spoofed_dir}")
     spoofed_feats = extract_features_from_dir(spoofed_dir, model, transform_fn, device)
 
-    print(f">>> Scanning Synthetic directory: {synthetic_dir}")
+    print(f"Scanning Synthetic directory: {synthetic_dir}")
     synthetic_feats = extract_features_from_dir(synthetic_dir, model, transform_fn, device)
 
     # Convert to arrays
@@ -120,13 +124,33 @@ def extract_features(model_path, genuine_dir, spoofed_dir, synthetic_dir, output
     print(f"Generated: {output_csv} ({len(final_table)} samples)")
 
 if __name__ == "__main__":
+
+    SCRIPT_DIR = Path(__file__).resolve().parent
+
+    # Model path
+    model_path = SCRIPT_DIR / "model" / "tinynet_vein_scut.pth"
+
+    # Dataset paths
+    DATASET_DIR = SCRIPT_DIR / "../../pad_dataset/scut"
+
+    genuine_dir = DATASET_DIR / "genuine"
+    spoofed_dir = DATASET_DIR / "spoofed"
+    synthetic_dir = DATASET_DIR / "synthetic" / "starGAN"
+
+    # Output path
+    output_csv = (
+        SCRIPT_DIR /
+        "../outputs/baseline/scut/tiny/csvs/star_tinynet_features.csv"
+    )
+
+    print("Model exists:", model_path.exists())
+    print("Model path:", model_path)
+
     extract_features(
-        model_path='./model/tinynet_vein_scut.pth', 
-        genuine_dir='../../auto_encoder/outputs_impainting/images/scut_fft/starGAN/genuine',
-        spoofed_dir='../../auto_encoder/outputs_impainting/images/scut_fft/starGAN/spoofed',
-        # NOTE: Added "/cycleGAN" to this path so it only targets that specific folder
-        synthetic_dir='../../pad_dataset/scut/synthetic/starGAN', 
-        # NOTE: Changed from a directory parameter to a direct CSV file path
-        output_csv='../../auto_encoder/outputs_impainting/csvs/scut_fft/starGAN/tinynet_starGAN.csv',
-        model_type='tinynet_e'
+        model_path=str(model_path),
+        genuine_dir=str(genuine_dir.resolve()),
+        spoofed_dir=str(spoofed_dir.resolve()),
+        synthetic_dir=str(synthetic_dir.resolve()),
+        output_csv=str(output_csv.resolve()),
+        model_type="tinynet_e"
     )

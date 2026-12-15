@@ -7,15 +7,19 @@ from sklearn.metrics import confusion_matrix, accuracy_score
 from sklearn.preprocessing import StandardScaler
 from sklearn.feature_selection import VarianceThreshold
 
+SEED = 42
+
+np.random.seed(SEED)
+
 # 1. Configuration
 gan_files = {
-    "CycleGAN": "/home/chinasa/python_projects/ganprint_removal/outputs/csvs/default/cycle_features_21_30.csv",
-    "DistanceGAN": "/home/chinasa/python_projects/ganprint_removal/outputs/csvs/default/dist_features_21_30.csv",
-    "DRIT": "/home/chinasa/python_projects/ganprint_removal/outputs/csvs/default/drit_features_21_30.csv",
-    "StarGAN": "/home/chinasa/python_projects/ganprint_removal/outputs/csvs/default/star_features_21_30.csv",
+    "CycleGAN": "../outputs/inv/scut/fft/cycle_features_21_30.csv",
+    "DistanceGAN": "/home/chinasa/python_projects/ganprint_removal/outputs/csvs/inv/scut/fft/dist_features_21_30.csv",
+    "DRIT": "/home/chinasa/python_projects/ganprint_removal/outputs/csvs/inv/scut/fft/drit_features_21_30.csv",
+    "StarGAN": "/home/chinasa/python_projects/ganprint_removal/outputs/csvs/inv/scut/fft/star_features_21_30.csv",
 }
 
-output_excel_name = "/home/chinasa/python_projects/ganprint_removal/outputs/excel/scut_fft_high_noisy_Results1.xlsx"
+output_excel_name = "/home/chinasa/python_projects/ganprint_removal/outputs/excel/scut_ffthigh_inv_results.xlsx"
 
 def calculate_metrics(y_true, y_pred):
     """Calculates biometric error rates: 0=Fake, 1=Real."""
@@ -60,7 +64,7 @@ for gan_name, csv_path in gan_files.items():
     X_synth_pool = df_synth.drop("label", axis=1).values
 
     # 5-Fold Cross Validation
-    kf = KFold(n_splits=5, shuffle=True, random_state=42)
+    kf = KFold(n_splits=5, shuffle=True, random_state=SEED)
     model = KNeighborsClassifier(n_neighbors=7)
 
     for fold, (train_idx, test_idx) in enumerate(kf.split(X_base)):
@@ -77,7 +81,7 @@ for gan_name, csv_path in gan_files.items():
         y_test_fold = y_base[test_idx]
         X_synth_fold = selector.transform(scaler.transform(X_synth_pool))
 
-        rng = np.random.default_rng(seed=fold)
+        rng = np.random.default_rng(seed=SEED + fold)
 
         def run_and_log(X_tr, y_tr, step):
             model.fit(X_tr, y_tr)

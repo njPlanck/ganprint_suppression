@@ -27,40 +27,45 @@ def compute_image_spectrum(image_path, target_shape=None, log_scale=True):
     return spectrum
 
 
+import cv2
+import numpy as np
+
 def create_adaptive_filter(mean_real_spectrum, synth_spectrum, num_stds=3, save_path="adaptive_filter_mask.png"):
     if mean_real_spectrum.shape != synth_spectrum.shape:
         raise ValueError(f"Shape mismatch: Mean {mean_real_spectrum.shape} vs Synth {synth_spectrum.shape}")
 
     h, w = mean_real_spectrum.shape
 
+    # 1. Estimate frequency noise via spectral difference
     difference_map = np.maximum(synth_spectrum - mean_real_spectrum, 0)
 
     diff_mean = np.mean(difference_map)
     diff_std = np.std(difference_map)
     adaptive_threshold = diff_mean + (num_stds * diff_std)
 
-    # Form the filter (mask) where the difference exceeds the threshold
-    filter_mask = (difference_map > adaptive_threshold).astype(np.float32)
+    # 2. Use a smooth sigmoid transition instead of a hard binary threshold
+    # This ramps up gradually, preventing sharp frequency cutoffs that cause spatial ringing.
+    transition_width = diff_std * 0.5
+    filter_mask = 1.0 / (1.0 + np.exp(-(difference_map - adaptive_threshold) / (transition_width + 1e-8)))
 
-    # Protect the critical central low-frequencies from being filtered
+    # 3. Protect the critical central low-frequencies with a smooth curve
     center_y, center_x = h // 2, w // 2
-    
-    # Resolution scaling: dynamically scale the radius based on image dimensions
     base_dim = min(h, w)
-    radius = max(15, int(base_dim * 0.025))  # Scales with size, minimum 15
+    radius = max(15, int(base_dim * 0.025))  
 
     Y, X = np.ogrid[:h, :w]
     dist_from_center = np.sqrt((X - center_x)**2 + (Y - center_y)**2)
     
-    # Force the core structure area to 0 (no filtering)
-    filter_mask[dist_from_center <= radius] = 0
+    # Smooth center protection core (Butterworth-like falloff)
+    center_mask = 1.0 - np.exp(-(dist_from_center / radius)**4)
+    filter_mask = filter_mask * center_mask
 
-    # Apply morphological dilation (your original code)
-    kernel = np.ones((3, 3), np.uint8)
-    filter_mask = cv2.dilate(filter_mask, kernel, iterations=1)
+    # 4. Heavy Gaussian smoothing on the mask itself
+    # Ensures zero abrupt geometrical boundaries in the frequency domain
+    filter_mask = cv2.GaussianBlur(filter_mask.astype(np.float32), (9, 9), sigmaX=3.0)
 
-    # Save and return
-    mask_uint8 = (filter_mask * 255).astype(np.uint8)
+    # Save and return (normalize for visualization)
+    mask_uint8 = np.clip(filter_mask * 255, 0, 255).astype(np.uint8)
     cv2.imwrite(save_path, mask_uint8)
 
     return difference_map, filter_mask, adaptive_threshold
@@ -78,7 +83,7 @@ def reconstruct_cleaned_image(original_img_path, filter_mask, target_shape=None)
     f_transform = np.fft.fft2(img)
     f_shift = np.fft.fftshift(f_transform)
 
-    # 3. Apply the attenuator mask directly to the complex data (matching your 1.02 scaling)
+    # 3. Apply the attenuator mask directly to the complex data 
     attenuated_f_shift = f_shift * (1.0 - (1.5 * filter_mask))
 
     # 4. Perform Inverse FFT to reconstruct the image

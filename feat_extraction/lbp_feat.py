@@ -86,10 +86,10 @@ if __name__ == "__main__":
     # Define your exact file paths using glob
     real_folder = glob.glob(r'/home/chinasa/python_projects/pad_dataset/scut/genuine/**/*.bmp', recursive=True)
     fake_folder = glob.glob(r'/home/chinasa/python_projects/pad_dataset/scut/spoofed/**/*.bmp', recursive=True)
-    synthetic_folder = glob.glob(r'/home/chinasa/python_projects/pad_dataset/scut/synthetic/dritGAN/*.png', recursive=True) 
+    synthetic_folder = glob.glob(r'/home/chinasa/python_projects/ganprint_removal/outputs/images/inverse_filtering/scut/distanceGAN_denoised/*.png', recursive=True) 
     
     # Define where the CSV should be saved
-    output_csv = "outputs/csvs/scut/lbp/lbp_noisy_scut_dritGAN.csv"
+    output_csv = "/home/chinasa/python_projects/ganprint_removal/outputs/csvs/inv/scut/lbp/lbp_inv_scut_distGAN.csv"
     
     # Run the generator
     generate_dataset_from_globs(real_folder, fake_folder, synthetic_folder, output_csv)
