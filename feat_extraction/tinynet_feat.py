@@ -135,12 +135,12 @@ if __name__ == "__main__":
 
     genuine_dir = DATASET_DIR / "genuine"
     spoofed_dir = DATASET_DIR / "spoofed"
-    synthetic_dir = DATASET_DIR / "synthetic" / "starGAN"
+    synthetic_dir = DATASET_DIR / "inv_synthetic" / "dritGAN"
 
     # Output path
     output_csv = (
         SCRIPT_DIR /
-        "../outputs/baseline/scut/tiny/csvs/star_tinynet_features.csv"
+        "../outputs/inverse/scut/tiny/csvs/drit_tinynet_features.csv"
     )
 
     print("Model exists:", model_path.exists())

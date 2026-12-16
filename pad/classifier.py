@@ -1,25 +1,34 @@
 import pandas as pd
 import numpy as np
 import os
-from sklearn.model_selection import KFold
+from sklearn.model_selection import StratifiedKFold
 from sklearn.neighbors import KNeighborsClassifier
 from sklearn.metrics import confusion_matrix, accuracy_score
 from sklearn.preprocessing import StandardScaler
 from sklearn.feature_selection import VarianceThreshold
 
+import random
+from pathlib import Path
+
 SEED = 42
 
+random.seed(SEED)
 np.random.seed(SEED)
+PROJECT_DIR = Path(__file__).resolve().parents[1]
+BASE_DIR = PROJECT_DIR / "outputs" / "baseline" / "scut" / "tiny"
 
-# 1. Configuration
+OUTPUT_DIR = os.path.abspath(os.path.join(BASE_DIR, "excel"))
+os.makedirs(OUTPUT_DIR, exist_ok=True)
+
 gan_files = {
-    "CycleGAN": "../outputs/inv/scut/fft/cycle_features_21_30.csv",
-    "DistanceGAN": "/home/chinasa/python_projects/ganprint_removal/outputs/csvs/inv/scut/fft/dist_features_21_30.csv",
-    "DRIT": "/home/chinasa/python_projects/ganprint_removal/outputs/csvs/inv/scut/fft/drit_features_21_30.csv",
-    "StarGAN": "/home/chinasa/python_projects/ganprint_removal/outputs/csvs/inv/scut/fft/star_features_21_30.csv",
+    "CycleGAN": BASE_DIR / "csvs" /  "cycle_tinynet_features.csv",
+    "DistanceGAN": BASE_DIR / "csvs" /  "dist_tinynet_features.csv",
+    "DRIT": BASE_DIR / "csvs" /  "drit_tinynet_features.csv",
+    "StarGAN": BASE_DIR / "csvs" / "star_tinynet_features.csv",
 }
 
-output_excel_name = "/home/chinasa/python_projects/ganprint_removal/outputs/excel/scut_ffthigh_inv_results.xlsx"
+ 
+output_excel = os.path.join(OUTPUT_DIR, "scut_tinynet_results.xlsx")
 
 def calculate_metrics(y_true, y_pred):
     """Calculates biometric error rates: 0=Fake, 1=Real."""
@@ -32,7 +41,6 @@ def calculate_metrics(y_true, y_pred):
 
 all_results = []
 
-# === 2. The Main Experiment Loop ===
 for gan_name, csv_path in gan_files.items():
     if not os.path.exists(csv_path):
         print(f"Skipping {gan_name}: File not found.")
@@ -41,7 +49,7 @@ for gan_name, csv_path in gan_files.items():
     print(f"\n>>> Running Balanced Experiment for {gan_name}...")
     df = pd.read_csv(csv_path)
     
-    # --- GLOBAL BALANCING ---
+    # GLOBAL BALANCING 
     # Labels: 1=Real, 0=Original Fake, 2=Synthetic Fake
     c0 = len(df[df["label"] == 0])
     c1 = len(df[df["label"] == 1])
@@ -64,22 +72,21 @@ for gan_name, csv_path in gan_files.items():
     X_synth_pool = df_synth.drop("label", axis=1).values
 
     # 5-Fold Cross Validation
-    kf = KFold(n_splits=5, shuffle=True, random_state=SEED)
+    kf = StratifiedKFold(n_splits=5,shuffle=True,random_state=SEED)
     model = KNeighborsClassifier(n_neighbors=7)
 
-    for fold, (train_idx, test_idx) in enumerate(kf.split(X_base)):
-        # PREPROCESSING (FIT ONLY ON TRAIN DATA) ---
+    for fold, (train_idx, test_idx) in enumerate(kf.split(X_base, y_base)):
+
         scaler = StandardScaler()
-        selector = VarianceThreshold(threshold=0.01)
 
         # Scale and filter features based ONLY on the current fold's training set
-        X_train_fold = selector.fit_transform(scaler.fit_transform(X_base[train_idx]))
+        X_train_fold = scaler.fit_transform(scaler.fit_transform(X_base[train_idx]))
         y_train_fold = y_base[train_idx]
         
         # Transform the test set and synthetic pool using the same parameters
-        X_test_fold = selector.transform(scaler.transform(X_base[test_idx]))
+        X_test_fold = scaler.transform(X_base[test_idx])
         y_test_fold = y_base[test_idx]
-        X_synth_fold = selector.transform(scaler.transform(X_synth_pool))
+        X_synth_fold = scaler.transform(X_synth_pool)
 
         rng = np.random.default_rng(seed=SEED + fold)
 
@@ -107,54 +114,54 @@ for gan_name, csv_path in gan_files.items():
         idx_fake_s1 = rng.choice(fake_idx, size=s1_size, replace=False)
         idx_fake_s2 = rng.choice(idx_fake_s1, size=s2_size, replace=False)
 
-        # --- STEP 0: 100% Baseline (Full Training Fold) ---
+        # STEP 0: 100% Baseline (Full Training Fold)
         run_and_log(X_train_fold, y_train_fold, 0)
 
-        # --- STEP 1: 50% Baseline ---
+        # STEP 1: 50% Baseline ---
         X_tr1 = np.vstack((X_train_fold[idx_real_s1], X_train_fold[idx_fake_s1]))
         y_tr1 = np.hstack((np.ones(s1_size), np.zeros(s1_size)))
         run_and_log(X_tr1, y_tr1, 1)
 
-        # --- STEP 2: 25% Baseline ---
+        # STEP 2: 25% Baseline
         X_tr2 = np.vstack((X_train_fold[idx_real_s2], X_train_fold[idx_fake_s2]))
         y_tr2 = np.hstack((np.ones(s2_size), np.zeros(s2_size)))
         run_and_log(X_tr2, y_tr2, 2)
 
-        # --- STEP 3: 50% Real + (25% Original Fake + 25% Synthetic) ---
+        # STEP 3: 50% Real + (25% Original Fake + 25% Synthetic)
         # Total size matches Step 1, but half of the Fakes are now Synthetic
         synth_s3 = X_synth_fold[rng.choice(len(X_synth_fold), size=s2_size, replace=False)]
         X_tr3 = np.vstack((X_train_fold[idx_real_s1], X_train_fold[idx_fake_s2], synth_s3))
         y_tr3 = np.hstack((np.ones(s1_size), np.zeros(s2_size), np.zeros(s2_size))) # Both fakes are Label 0
         run_and_log(X_tr3, y_tr3, 3)
 
-        # --- STEP 4: 75% Real + (25% Original Fake + 50% Synthetic) ---
+        # STEP 4: 75% Real + (25% Original Fake + 50% Synthetic) 
         idx_real_s4 = rng.choice(real_idx, size=(len(real_idx) * 3 // 4), replace=False)
         synth_s4 = X_synth_fold[rng.choice(len(X_synth_fold), size=s1_size, replace=False)]
         X_tr4 = np.vstack((X_train_fold[idx_real_s4], X_train_fold[idx_fake_s2], synth_s4))
         y_tr4 = np.hstack((np.ones(len(idx_real_s4)), np.zeros(s2_size), np.zeros(s1_size)))
         run_and_log(X_tr4, y_tr4, 4)
 
-        # --- STEP 5: 100% Real + 100% Synthetic (No Original Fakes) ---
+        # STEP 5: 100% Real + 100% Synthetic (No Original Fakes)
         # Total size matches Step 0
         synth_s5 = X_synth_fold[rng.choice(len(X_synth_fold), size=len(real_idx), replace=False)]
         X_tr5 = np.vstack((X_train_fold[real_idx], synth_s5))
         y_tr5 = np.hstack((np.ones(len(real_idx)), np.zeros(len(real_idx))))
         run_and_log(X_tr5, y_tr5, 5)
 
-# === 3. Final Export ===
+# Final Export
 
-# 1. Check if we actually have data
+# Check if we actually have data
 if not all_results:
     print("ERROR: 'all_results' is empty! The KNN loop didn't collect any data.")
     print("Check your data paths and your loop logic before running the export.")
 else:
     full_df = pd.DataFrame(all_results)
-    os.makedirs(os.path.dirname(output_excel_name), exist_ok=True)
+    os.makedirs(os.path.dirname(output_excel), exist_ok=True)
 
     print(f"Processing {len(full_df)} results...")
 
     try:
-        with pd.ExcelWriter(output_excel_name) as writer:
+        with pd.ExcelWriter(output_excel) as writer:
             # Create summary
             summary = full_df.groupby(["GAN_Type", "Step"])[["Accuracy", "APCER", "BPCER", "ACER"]].mean().reset_index()
             
@@ -162,6 +169,6 @@ else:
             summary.to_excel(writer, sheet_name="Final_Averages", index=False)
             full_df.to_excel(writer, sheet_name="Per_Fold_Details", index=False)
 
-        print(f"\nDone! Experiment results saved to: {output_excel_name}")
+        print(f"\nDone! Experiment results saved to: {output_excel}")
     except Exception as e:
         print(f"Failed to save Excel file: {e}")

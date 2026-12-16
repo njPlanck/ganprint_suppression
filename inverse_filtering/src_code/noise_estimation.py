@@ -101,7 +101,7 @@ def save_and_plot_fingerprint(
 
 
 if __name__ == "__main__":
-    SYNTHETIC_DIR = "/home/chinasa/python_projects/pad_dataset/scut/spoofed"
+    SYNTHETIC_DIR = "../../pad_dataset/scut/spoofed"
 
     fingerprint = estimate_synthetic_fingerprint(
         image_dir=SYNTHETIC_DIR, transform_type="fft", log_scale=True

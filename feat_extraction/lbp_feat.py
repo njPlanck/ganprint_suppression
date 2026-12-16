@@ -83,13 +83,16 @@ def generate_dataset_from_globs(real_files, fake_files, synthetic_files, output_
     print(f"\nSuccessfully saved dataset to: {output_csv_path}")
 
 if __name__ == "__main__":
-    # Define your exact file paths using glob
-    real_folder = glob.glob(r'/home/chinasa/python_projects/pad_dataset/scut/genuine/**/*.bmp', recursive=True)
-    fake_folder = glob.glob(r'/home/chinasa/python_projects/pad_dataset/scut/spoofed/**/*.bmp', recursive=True)
-    synthetic_folder = glob.glob(r'/home/chinasa/python_projects/ganprint_removal/outputs/images/inverse_filtering/scut/distanceGAN_denoised/*.png', recursive=True) 
+    SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
+    DATASET_DIR = os.path.abspath(os.path.join(SCRIPT_DIR, "../../pad_dataset/scut"))
+    OUTPUT_DIR = os.path.abspath(os.path.join(SCRIPT_DIR, "../outputs/inverse/scut/lbp/csvs"))
+    os.makedirs(OUTPUT_DIR, exist_ok=True)
+    real_folder = glob.glob(os.path.join(DATASET_DIR, "genuine", "**", "*.bmp"),recursive=True)
+    fake_folder = glob.glob(os.path.join(DATASET_DIR, "spoofed", "**", "*.bmp"),recursive=True)
+    synthetic_folder = glob.glob(os.path.join(DATASET_DIR, "inv_synthetic/dritGAN", "**", "*.png"),recursive=True)
     
     # Define where the CSV should be saved
-    output_csv = "/home/chinasa/python_projects/ganprint_removal/outputs/csvs/inv/scut/lbp/lbp_inv_scut_distGAN.csv"
+    output_csv = os.path.join(OUTPUT_DIR, "drit_scut_lbp_features.csv")
     
     # Run the generator
     generate_dataset_from_globs(real_folder, fake_folder, synthetic_folder, output_csv)
